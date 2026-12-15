@@ -38,6 +38,7 @@ export class Modal {
         event.stopPropagation(); return;
       }
       const editing = !!event.target.closest?.('input,select,textarea,[contenteditable="true"]');
+      if (event.key === 'Enter' && event.target.closest('button')) return;
       const command = modalKey(event.key, this.index, this.pages.length, editing);
       event.stopPropagation();
       if (!command || event.repeat) return;
@@ -59,11 +60,20 @@ export class Modal {
   }
   go(index, focus = true) {
     this.index = pageIndex(index, this.pages.length); const page = this.pages[this.index];
+    this.host.classList.toggle('ch-home', !!page.home);
     this.title.textContent = page.title; this.description.textContent = page.description || ''; this.description.hidden = !page.description;
     this.body.replaceChildren(page.content); this.back.hidden = this.pages.length < 2; this.back.disabled = this.index === 0;
     this.next.hidden = this.pages.length < 2; this.next.disabled = this.index === this.pages.length - 1;
     this.host.querySelector('.ch-page-count').textContent = `${this.index + 1}/${this.pages.length}`;
-    this.dots.replaceChildren(...this.pages.map((p, i) => {
+    this.dots.replaceChildren();
+    if (this.pages[0].home && !page.home) {
+      const menu = document.createElement('select');
+      menu.setAttribute('aria-label', 'Раздел меню');
+      this.pages.forEach((p, i) => menu.add(new Option(i ? p.title : 'Главное меню', i)));
+      menu.selectedIndex = this.index;
+      menu.onchange = () => this.go(menu.selectedIndex);
+      this.dots.append(menu);
+    } else if (!page.home && this.pages.length > 1) this.dots.replaceChildren(...this.pages.map((p, i) => {
       const dot = document.createElement('button'); dot.type = 'button'; dot.className = 'ch-secondary';
       dot.textContent = String(i + 1); dot.setAttribute('aria-label', p.title); dot.setAttribute('aria-current', i === this.index ? 'step' : 'false');
       dot.onclick = () => this.go(i); return dot;

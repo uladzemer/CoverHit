@@ -22,11 +22,11 @@ export function installModal(hud, options) {
     if (hud.touchMode) {
       hud.instructions.querySelector('.ch-step-cards').innerHTML = '<li><span>↓</span><b>Зажми палец — замах</b></li><li><span>✦</span><b>Отпусти — удар</b></li><li><span>↻</span><b>Кнопка «Перекинуть»</b></li>';
       const labels = ['Палец', '↻', '◎', '♪', '☰'];
-      const words = ['Веди по ковру — прицел под пальцем', 'Кнопка «Перекинуть»', 'Размер прицела', 'Звук', 'Меню / пауза'];
+      const words = ['Веди пальцем, чтобы прицелиться', 'Кнопка «Перекинуть»', 'Размер прицела', 'Звук', 'Меню / пауза'];
       hud.instructions.querySelectorAll('tr').forEach((row, i) => { row.querySelector('th').textContent = labels[i]; row.querySelector('td').textContent = words[i]; });
     }
     if (hud.blocking && hud.modalFlow === 'menu' && hud.phoneLayout.matches) {
-      const guide = hud.modal.pages[0].content;
+      const guide = hud.modal.pages[1].content;
       guide.innerHTML = hud.instructions.innerHTML;
       guide.querySelector('.ch-rule-rows')?.remove();
     }
@@ -89,6 +89,22 @@ export function installModal(hud, options) {
       if (!entries.length) grid.textContent = 'CoverHit · Дворовая аркада. Процедурные модели и звук.';
       pages.push({title:index ? `Об игре · источники ${index+1}` : 'Об игре',description:'Фотографии ковров, модели и звук. Источники и лицензии:',content:grid});
     }
+    const shortcuts = element('ch-shortcuts');
+    const destinations = [
+      [0, 'Как играть'],
+      [hud.phoneLayout.matches ? 2 : 1, 'Выбивалка'],
+      [hud.phoneLayout.matches ? 3 : 2, 'Настройки'],
+      [pages.findIndex(page => page.content.classList.contains('ch-credit-grid')), 'Об игре']
+    ];
+    for (const [index, label] of destinations) {
+      if (index < 0) continue;
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.onclick = () => hud.modal.go(index + 1);
+      shortcuts.append(button);
+    }
+    pages.unshift({title: paused ? 'Пауза' : 'Выбей ковёр', home:true, content:shortcuts,
+      description: paused ? 'Смена приостановлена' : '90 секунд  ·  Две стороны  ·  90% чистоты'});
     hud.modal.open({pages,primary:paused?'Продолжить':'Начать',onPrimary:paused?()=>hud.modal.close():()=>hud.handleAction(),onClose:()=>{if(hud.game?.state==='menu')hud.menuReopen.hidden=false;}});
   };
   hud.showState = state => {
