@@ -10,10 +10,14 @@ import { createPresentPass } from './presentPass.js';
 import { fitPhoneSunShadow, registerPhoneCarpet } from './lighting.js';
 
 export const QUALITY = Object.freeze({
-  high: { label: 'Графика: высокая', pixelRatio: 1.5, cascades: 3, shadowSize: 2048, halfRes: false },
-  medium: { label: 'Графика: средняя', pixelRatio: 1, cascades: 3, shadowSize: 1536, halfRes: true },
-  low: { label: 'Графика: низкая', pixelRatio: 1, cascades: 1, shadowSize: 1024, halfRes: true },
+  high: { label: 'Графика: высокая', pixelRatio: 1.5, pixels: 3686400, cascades: 3, shadowSize: 2048, halfRes: false },
+  medium: { label: 'Графика: средняя', pixelRatio: 1, pixels: 1440000, cascades: 3, shadowSize: 1024, halfRes: true },
+  low: { label: 'Графика: низкая', pixelRatio: 1, pixels: 921600, cascades: 1, shadowSize: 1024, halfRes: true },
 });
+export function renderRatio(level, width, height, dpr) {
+  const {pixelRatio, pixels} = QUALITY[level];
+  return Math.min(dpr, pixelRatio, Math.sqrt(pixels / Math.max(1, width * height)));
+}
 export function createWarmGrade() {
   const lut = LookupTexture.createNeutral(16);
   const data = lut.image.data, stride = data.length / 16 ** 3;
@@ -83,7 +87,7 @@ function createFullPipeline(renderer, scene, camera, sun, lighting, phone = fals
   const sunIntensity = sun.intensity;
   const direction = sun.target.position.clone().sub(sun.position).normalize();
   sun.castShadow = false; sun.intensity = 0; sun.shadow.map?.dispose(); sun.shadow.map = null;
-  let csm, quality, manual = false, frames = 0, frameTotal = 0, outputSized = false;
+  let csm, quality, outputSized = false;
   function registerMaterials() {
     scene.traverse(object => {
       for (const material of object.material ? [object.material].flat() : []) {
@@ -108,12 +112,14 @@ function createFullPipeline(renderer, scene, camera, sun, lighting, phone = fals
   }
   function setQuality(level, automatic = false) {
     if (!QUALITY[level]) return false;
-    if (!automatic) manual = true;
+    if (!automatic) {
+      try { localStorage.setItem('coverhit-quality-v2', level); } catch {}
+    }
     if (quality === level) return true;
     releaseCSM(); quality = level; const settings = QUALITY[level];
     const lightState=lighting?.apply(level)||{direction,color:sun.color,intensity:sunIntensity};
     renderer.shadowMap.type=level==='high'?THREE.BasicShadowMap:THREE.PCFShadowMap;
-    if(!phone||!outputSized)renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.pixelRatio));
+    if(phone&&!outputSized)renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.pixelRatio));
     csm = new CSM({ camera, parent: scene, cascades: settings.cascades, maxFar: 220,
       mode: 'custom', customSplitsCallback: (count, near, far, target) => target.push(...(count === 1 ? [1] : [14 / far, 55 / far, 1])),
       shadowMapSize: settings.shadowSize, shadowBias: -.000015, lightDirection: lightState.direction, lightIntensity: lightState.intensity,
@@ -130,7 +136,6 @@ function createFullPipeline(renderer, scene, camera, sun, lighting, phone = fals
     ao.enabled = level !== 'low'; ao.configuration.halfRes = settings.halfRes;
     bloomPass.enabled = level !== 'low'; gradePass.enabled = level !== 'low';
     registerMaterials(); resize(); timer.reset();
-    try { localStorage.setItem('coverhit-quality', level); } catch {}
     window.dispatchEvent(new CustomEvent('coverhit-quality', { detail: { level, label: settings.label } }));
     return true;
   }
@@ -142,18 +147,28 @@ function createFullPipeline(renderer, scene, camera, sun, lighting, phone = fals
       if(!outputSized)renderer.setSize(window.innerWidth,window.innerHeight);
       outputSized=true;renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';
       const size=renderer.getSize(new THREE.Vector2());composer.setSize(size.x,size.y);
-    }else{renderer.setSize(window.innerWidth,window.innerHeight);composer.setSize(window.innerWidth,window.innerHeight);}
+    } else {
+      const {innerWidth: w, innerHeight: h} = window;
+      const ratio = renderRatio(quality, w, h, window.devicePixelRatio || 1);
+      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+      renderer.setSize(w,h);
+      composer.setSize(w,h);
+    }
     csm?.updateFrustums();csm?.userDataTune?.();
   }
   releaseOnFailure = releaseCSM;
-  let saved; try { saved = localStorage.getItem('coverhit-quality'); } catch {}
-  setQuality(QUALITY[saved] ? saved : 'high', true);
+  // Older versions persisted 'high' even when the player never opened settings.
+  let saved;
+  try {
+    saved = localStorage.getItem('coverhit-quality-v2');
+    if (!saved && localStorage.getItem('coverhit-quality') === 'low') saved = 'low';
+  } catch {}
+  setQuality(QUALITY[saved] ? saved : 'medium', true);
   return {
     composer, ao, tone, get quality() { return quality; }, setQuality, resize,
     updateCameraFraming(){csm?.updateFrustums();csm?.userDataTune?.();},
     setToneMapping(name) { if (!(name in ToneMappingMode)) return false; tone.mode = ToneMappingMode[name]; return true; },
     render(dt) { lighting?.register(); registerMaterials(); csm.update(); renderer.info.reset(); timer.begin(); composer.render(dt); return timer.end(); },
-    sampleFrame(ms) { if (frames < 120) { frameTotal += ms; if (++frames === 120 && !manual && quality === 'high' && frameTotal / frames > 20) setQuality('medium', true); } },
     dispose() { releaseCSM(); for (const [material, original] of originals) material.removeEventListener('dispose', original.onDispose); originals.clear(); timer.dispose(); composer.dispose(); lut.dispose(); },
   };
   } catch (error) {
@@ -239,7 +254,7 @@ export function createRenderPipeline(renderer, scene, camera, sun, lighting, dev
     },
     sampleFrame(ms) {
       if(warmup<120||adapted||!Number.isFinite(ms)||ms>250||document.hidden)return;
-      total+=ms;if(++samples>=120){if(total/samples>(profile==='full'?24:40)&&profile!=='minimal'){adapted=true;downgrade(`average frame ${Math.round(total/samples)} ms`);}samples=0;total=0;}
+      total+=ms;if(++samples>=120){if(total/samples>(inner.quality==='high'?24:45)&&profile!=='minimal'){adapted=true;downgrade(`average frame ${Math.round(total/samples)} ms`);}samples=0;total=0;}
     },dispose(){inner.dispose();},
   };
 }

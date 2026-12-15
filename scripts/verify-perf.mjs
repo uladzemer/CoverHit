@@ -38,7 +38,7 @@ const report={viewport:[1440,900],phase,baseline,cpu:cpus()[0]?.model,browser:br
 try {
  for(const quality of ['high','medium','low']){
  const page=await browser.newPage({viewport:{width:1440,height:900}});
- await page.addInitScript(q=>localStorage.setItem('coverhit-quality',q),quality);
+ await page.addInitScript(q=>localStorage.setItem('coverhit-quality-v2',q),quality);
  page.on('pageerror',e=>report.errors.push(e.message));
  await page.goto(server.resolvedUrls.local[0]);
  await page.waitForFunction(()=>window.__coverhit,null,{timeout:60000});

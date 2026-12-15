@@ -56,12 +56,12 @@ async function boot() {
   // Request an opaque context as well, avoiding browser blending of the game.
   const canvas = document.createElement("canvas");
   const glContext = canvas.getContext("webgl2", {
-    alpha: false, antialias: false, stencil: false, powerPreference: "high-performance", failIfMajorPerformanceCaveat: false,
+    alpha: false, antialias: false, stencil: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
   });
   const renderer = new THREE.WebGLRenderer(
     glContext
       ? { canvas, context: glContext, antialias: false, alpha: false }
-      : { antialias: false, alpha: false, powerPreference: "high-performance", failIfMajorPerformanceCaveat: false },
+      : { antialias: false, alpha: false, powerPreference: "default", failIfMajorPerformanceCaveat: false },
   );
   const device = detectDeviceProfile(renderer.getContext());
   setAssetProfile(device.name, device.mobile);
@@ -138,6 +138,7 @@ async function boot() {
       ammo,
       mobile: pipeline.profile !== 'full',
       map: selected.map,
+      scanId: selected.entry.id,
       aspect: selected.entry.aspect,
       ...type,
       ...type.size,
@@ -423,10 +424,20 @@ async function boot() {
   };
   let previous = null,
     accumulator = 0,
-    frameId, firstFrame = false, lastDraw = -Infinity;
+    frameId, firstFrame = false, nextDraw = 0, lastFps = 0;
   function frame(now) {
-    if (pipeline.profile !== 'full' && now-lastDraw < 1000/30-1) { frameId=requestAnimationFrame(frame); return; }
-    lastDraw=now;
+    const idle = hud.blocking || game.state !== 'playing';
+    const fps = idle ? 10 : pipeline.quality === 'high' ? 60 : 30;
+    if (document.hidden || (lastFps === fps && now < nextDraw - 1)) {
+      frameId = requestAnimationFrame(frame);
+      return;
+    }
+    // Preserve fractional deadlines on 75/144 Hz displays without catching up after stalls.
+    const interval = 1000 / fps;
+    if (fps !== lastFps || now - nextDraw >= interval) nextDraw = now;
+    nextDraw += interval;
+    if (lastFps === 10 && !idle) previous = now;
+    lastFps = fps;
     const elapsedDt = previous===null?0:(now - previous) / 1000;
     const dt = Math.max(0,elapsedDt);
     previous = now;
@@ -494,7 +505,7 @@ async function boot() {
     window.__coverhit.performance.frameMs = performance.now() - frameStart;
     window.__coverhit.performance.intervalMs = elapsedDt * 1000;
     window.__coverhit.performance.triangles = renderer.info.render.triangles;
-    pipeline.sampleFrame(elapsedDt * 1000);
+    if (!idle) pipeline.sampleFrame(elapsedDt * 1000);
     frameId = requestAnimationFrame(frame);
   }
   frameId = requestAnimationFrame(frame);

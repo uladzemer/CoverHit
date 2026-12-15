@@ -100,7 +100,7 @@ export async function loadCarpetAssets(renderer) {
   return createCarpetAssets(manifest,async entry=>{
     const map=await loadProfileTexture(loader,base+entry.file);
     map.colorSpace=THREE.SRGBColorSpace;
-    map.anisotropy=activeProfile==='full'?renderer.capabilities.getMaxAnisotropy():2;
+    map.anisotropy=activeProfile==='full'?Math.min(4,renderer.capabilities.getMaxAnisotropy()):2;
     map.generateMipmaps=true;
     map.minFilter=THREE.LinearMipmapLinearFilter;
     return map;

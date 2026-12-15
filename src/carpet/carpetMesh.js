@@ -9,6 +9,37 @@ import { createLayerOcclusion } from './occlusion.js';
 import { createThicknessStrip } from './thickness.js';
 import { createFringe } from './fringe.js';
 
+// Offsets of the inner woven borders from straight lines, measured in
+// top-down scan previews. Fade to zero at the edges to retain the outer trim.
+// UV0 stays in physical cloth coordinates for hits, dirt, pile and the fold.
+export function registerScan(geometry, map, id) {
+  if (!['09', '07', '06'].includes(id)) return;
+  const uv = geometry.attributes.uv.clone();
+  for (let i = 0; i < uv.count; i++) {
+    const x = uv.getX(i), y = 1 - uv.getY(i);
+    const bow = 4 * x * (1 - x);
+    const vertical = Math.min(1, 10*y, 10*(1-y));
+    const horizontal = Math.min(1, 10*x, 10*(1-x));
+    let dx = 0, dy = 0;
+    if (id === '09') {
+      // Kazak star, 480 x 543. Top bows down, lower border rises.
+      dy = bow * (9 - 14*y) / 543;
+      dx = (1 - 2*x) * (3 - 6*y) / 480;
+    } else if (id === '07') {
+      // Shirvan, 320 x 224. The right side dips near the top.
+      dy = (2*x - 1) * (2 - 3*y) / 224;
+      dx = (2*y - 1) * (2 - x) / 320;
+    } else {
+      // Yomut, 276 x 420. The lower border slopes towards the right.
+      dy = (2*x - 1) * (3*y - 1) / 420;
+      dx = -4*y / 276;
+    }
+    uv.setXY(i, x + horizontal*dx, 1 - y - vertical*dy);
+  }
+  geometry.setAttribute('uv1', uv);
+  map.channel = 1;
+}
+
 export function createCarpet(seed, clothOptions = {}) {
   if (!clothOptions.map) throw new Error("A loaded rug scan is required");
   const grid = carpetGeometry(clothOptions, clothOptions.aspect);
@@ -113,6 +144,7 @@ export function createCarpet(seed, clothOptions = {}) {
   cloth.updateShading();
   const smooth=createSmoothGeometry(cloth);
   mesh.geometry=smooth.geometry;
+  registerScan(mesh.geometry, map, clothOptions.scanId);
   cloth.updateRenderGeometry=smooth.update;
   cloth.renderGeometry=smooth.geometry;
   // Match the displaced visible surface in the shadow pass; otherwise the

@@ -13,7 +13,7 @@ export async function loadYardAssets(yard,renderer,onProgress){
  const assets=await loadBaseYardAssets(yard,renderer,onProgress),photos=new Set();
  yard.root.traverse(o=>{for(const m of [o.material].flat())if(m?.userData.photoReady)photos.add(m.userData.photoReady);});
  await Promise.allSettled([...photos]);setFacadeMode(yard.root,readFacadeMode(),{persist:false});
- yard.root.traverse(o=>{for(const m of [o.material].flat())if(m?.userData.photoSeries)for(const t of [m.map,m.normalMap,m.emissiveMap])if(t)t.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());});
+ yard.root.traverse(o=>{for(const m of [o.material].flat())if(m?.userData.photoSeries)for(const t of [m.map,m.normalMap,m.emissiveMap])if(t)t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());});
  return assets;
 }
 
