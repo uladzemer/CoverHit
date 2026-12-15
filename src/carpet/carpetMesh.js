@@ -87,6 +87,12 @@ export function createCarpet(seed, clothOptions = {}) {
   const dirtNoise = createDirtNoise();
   material.onBeforeCompile = (shader) => {
     shader.uniforms.dirtMap = { value: dirt.texture };
+    // Fragment scans lack a complete border. Bind them more broadly than
+    // intact museum rugs. Use physical UVs so the binding follows all hems.
+    const fragment = ['03','04','05','06'].includes(clothOptions.scanId);
+    shader.uniforms.woolBinding = { value: new THREE.Vector3(
+      grid.width, grid.height, grid.span * (fragment ? .043 : .013)
+    ) };
     shader.uniforms.dirtNoise = { value: dirtNoise };
     shader.uniforms.dirtyZone = { value: new THREE.Vector2(.5,.5) };
     material.userData.dirtyZone = shader.uniforms.dirtyZone;
@@ -98,11 +104,25 @@ export function createCarpet(seed, clothOptions = {}) {
       .replace("#include <begin_vertex>", `#include <begin_vertex>\ntransformed += objectNormal * ${CARPET_HALF_THICKNESS};`);
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <common>",
-      "#include <common>\nuniform sampler2D dirtMap;\nuniform sampler2D dirtNoise;\nuniform vec2 dirtyZone;\nuniform float dirtyHint;\nvarying vec2 vDirtUv;\nvarying vec2 vClothOcclusion;",
+      "#include <common>\nuniform vec3 woolBinding; uniform sampler2D dirtMap;\nuniform sampler2D dirtNoise;\nuniform vec2 dirtyZone;\nuniform float dirtyHint;\nvarying vec2 vDirtUv;\nvarying vec2 vClothOcclusion;",
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
       `#include <map_fragment>
+      vec2 hem = min(vDirtUv, 1.0 - vDirtUv) * woolBinding.xy;
+      float edge = min(hem.x, hem.y) / woolBinding.z;
+      float aa = max(fwidth(edge), .001);
+      if (edge < 1.0 + aa) {
+        // Fit whole repeats between corner and midpoint, including the fold.
+        float lengthAlong = hem.x > hem.y ? woolBinding.x : woolBinding.y;
+        float repeats = floor(.5 * lengthAlong / woolBinding.z + .5);
+        float along = max(hem.x, hem.y) * (2.0 * repeats / lengthAlong);
+        float diamond = abs(fract(along) - .5) + abs(edge - .5);
+        float line = min(abs(edge - .16), abs(edge - .86));
+        float brass = 1.0 - smoothstep(.045, .045 + aa, min(line, abs(diamond - .22)));
+        vec3 binding = mix(vec3(.095,.018,.018), vec3(.54,.31,.12), brass);
+        diffuseColor.rgb = mix(binding, diffuseColor.rgb, smoothstep(1.0-aa, 1.0+aa, edge));
+      }
       float dirt = texture2D(dirtMap, vDirtUv).r;
       float film = smoothstep(0.0, 1.0, dirt);
       float speckle = texture2D(dirtNoise, vDirtUv * vec2(19.0, 27.0)).r;
@@ -130,7 +150,7 @@ export function createCarpet(seed, clothOptions = {}) {
   // The compositor carries an opaque coverage mask in alpha (0 = wool).
   // Preserve physical diffuse light/shadow variation, with textile-specific
   // exposure and white balance. Additive specular must not bleach dark dyes.
-  material.customProgramCacheKey = () => "coverhit-carpet-colour-dust-v5";
+  material.customProgramCacheKey = () => "coverhit-carpet-bound-v6";
   const mesh = new THREE.Mesh(cloth.geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;

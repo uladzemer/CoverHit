@@ -7,7 +7,7 @@ export function cameraFraming(aspect, barLength, drop, barHeight = 2.15, phone =
   const targetHeight = barHeight - drop / 2;
   const distance = Math.max(2.9, drop / (tan * 1.08), (barLength + .4) / (2 * tan * aspect * .86),
     Math.max(targetHeight, barHeight - targetHeight) / (tan * .84) + .4);
-  return { fov, distance, x: .2, y: barHeight - .33 + (portrait ? .12 : 0) };
+  return { fov, distance, x: 0, y: barHeight - .33 + (portrait ? .12 : 0) };
 }
 
 // Frame the cloth with a frontal eye line. Moving the lens window vertically

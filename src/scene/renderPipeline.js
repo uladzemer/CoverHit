@@ -3,7 +3,7 @@ import { diagnostics, setBootStep } from '../boot/bootGuard.js';
 import { PROFILES } from '../boot/deviceProfile.js';
 import { estimateTextureBytes, setAssetProfile } from '../boot/mobileAssets.js';
 import { CSM } from 'three/addons/csm/CSM.js';
-import { EffectComposer, RenderPass, EffectPass, SMAAEffect, SMAAPreset, BloomEffect, ToneMappingEffect, ToneMappingMode, LUT3DEffect, LookupTexture } from 'postprocessing';
+import { Effect, EffectAttribute, BlendFunction, EffectComposer, RenderPass, EffectPass, SMAAEffect, SMAAPreset, BloomEffect, ToneMappingEffect, ToneMappingMode, LUT3DEffect, LookupTexture } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { injectSoftShadows } from './softShadows.js';
 import { createPresentPass } from './presentPass.js';
@@ -53,6 +53,34 @@ function gpuTimer(renderer) {
   };
 }
 
+// Shared with the tone pass. The bar sits at z=0; reject wool taps
+// across the silhouette using the existing coverage mask.
+function yardFocus(camera) {
+  const distance = new THREE.Uniform(camera.position.z);
+  const effect = new Effect('YardFocus', `
+    uniform float barDistance;
+    vec3 yardTap(vec2 uv, vec3 center) {
+      vec4 tap = texture2D(inputBuffer, uv);
+      return mix(center, tap.rgb, tap.a);
+    }
+    void mainImage(const in vec4 color, const in vec2 uv, const in float depth, out vec4 result) {
+      float behind = -getViewZ(depth) - barDistance;
+      float focus = smoothstep(0.6, 5.5, behind) * color.a;
+      result = color;
+      if (focus > 0.0) {
+        vec2 r = texelSize * clamp(resolution.y / 850.0, 0.85, 1.55);
+        vec3 sum = yardTap(uv+r, color.rgb) + yardTap(uv-r, color.rgb)
+                 + yardTap(uv+vec2(r.x,-r.y), color.rgb) + yardTap(uv+vec2(-r.x,r.y), color.rgb);
+        result.rgb = mix(color.rgb, sum * 0.25, focus * 0.78);
+      }
+    }`, {
+    attributes: EffectAttribute.DEPTH | EffectAttribute.CONVOLUTION,
+    blendFunction: BlendFunction.SRC, uniforms: new Map([['barDistance', distance]])
+  });
+  effect.update = () => { distance.value = camera.position.z; };
+  return effect;
+}
+
 function createFullPipeline(renderer, scene, camera, sun, lighting, phone = false) {
   const allocated = []; let releaseOnFailure = () => {};
   try {
@@ -73,7 +101,7 @@ function createFullPipeline(renderer, scene, camera, sun, lighting, phone = fals
   const bloomPass = new EffectPass(camera, bloom); composer.addPass(bloomPass);
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
   tone.setFragmentShader(tone.getFragmentShader().replace('toneMapping(inputColor.rgb)', 'mix(inputColor.rgb,toneMapping(inputColor.rgb),inputColor.a)'));
-  composer.addPass(new EffectPass(camera, tone));
+  composer.addPass(new EffectPass(camera, yardFocus(camera), tone));
   const lut = createWarmGrade(); allocated.push(lut);
   const grade = new LUT3DEffect(lut, { inputColorSpace: THREE.LinearSRGBColorSpace });
   grade.setFragmentShader(grade.getFragmentShader().replace('vec4(c,inputColor.a)', 'vec4(mix(inputColor.rgb,c,inputColor.a),1.0)'));

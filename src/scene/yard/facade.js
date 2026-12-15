@@ -108,6 +108,9 @@ export function createFacadeMaterial(series='panel',fallback={},onReady=()=>{},d
  };
  material.onBeforeCompile=shader=>{
   if(material.userData.facadeMode!=='photo'||!material.userData.photoLoaded)return;
+  // Soften distant windows on direct profiles without extra texture taps.
+  if (activeProfile !== 'full') shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <map_fragment>', '#ifdef USE_MAP\n diffuseColor *= texture2D(map, vMapUv, 1.15);\n#endif');
   shader.vertexShader='attribute vec2 facadeUv;attribute vec2 detailUv;\n'+shader.vertexShader;
   shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
    vec2 photoUV=facadeUv;
